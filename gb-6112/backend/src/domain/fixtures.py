@@ -28,3 +28,11 @@ FIXTURES = [
         },
     },
 ]
+
+# Pre-printed spare labels stocked per workshop. The north volume needs two
+# replacements (N002, N004) so at least two northern labels must be on hand.
+SPARE_LABELS = [
+    {"workshop": "北间", "code": "R-N002-2"},
+    {"workshop": "北间", "code": "R-N004-2"},
+    {"workshop": "西间", "code": "R-W001-2"},
+]

@@ -1,4 +1,6 @@
 import json
+from time import time
+
 from sqlalchemy import func, select
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -7,8 +9,10 @@ from migrations.v001_workbench import upgrade
 from src.config.resources import engine
 from src.config.settings import DEMO_PASSWORD
 from src.constants.roles import Role
+from src.domain.fixtures import SPARE_LABELS
 from src.domain.scenario import FIXTURES
 from src.models.cases import cases
+from src.models.labels import labels
 from src.models.users import users
 from src.utils.passwords import hash_password
 
@@ -36,7 +40,12 @@ def seed():
                 })
         for fixture in FIXTURES:
             insert_new(db, cases, "code", {**fixture, "created_by": "seed"})
-        return {table.name: db.scalar(select(func.count()).select_from(table)) for table in (users, cases)}
+        for spare in SPARE_LABELS:
+            insert_new(db, labels, "code", {
+                "workshop": spare["workshop"], "code": spare["code"], "status": "available",
+                "created_by": "seed", "created_at": int(time()),
+            })
+        return {table.name: db.scalar(select(func.count()).select_from(table)) for table in (users, cases, labels)}
 
 
 if __name__ == "__main__":

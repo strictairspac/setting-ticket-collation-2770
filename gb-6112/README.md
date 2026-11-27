@@ -9,13 +9,13 @@
 3. 目标试写
 4. 改号交接
 
-MySQL 真实排序规则分组、目标唯一键试写和别名碰撞重试。
+MySQL 真实排序规则分组、目标唯一键试写和备用标配标。
 
 制签组过去用表格不区分工作间地搜索重名，容易漏掉重音等价、覆盖老票索引，也可能让新别名撞到早已使用的票。上游接收工作间旧票台账，下游由镶嵌技师用工票 ID 找原票并领取新标。
 
-13:00 打开 setting-tickets-north-1124.json 对应的冬展卷。13:04 核对北间 N001 与 N002。13:07 设置允许改号 6 张。13:10 执行试写。13:12 核对 2 组必须改号及西间 W001 保留。13:16 确认 N002 改为 R-N002-2。13:20 导出交接单给制签员。
+13:00 打开 setting-tickets-north-1124.json 对应的冬展卷。13:04 核对北间 N001 与 N002。13:07 设置允许改号 6 张。13:10 执行试写。13:12 核对 2 组必须改号及西间 W001 保留。13:16 在改号交接页给 N002 配预印备用标。13:20 复核员签署，N002 领到新标；导出交接单给制签员。
 
-源卷唯一键使用 utf8mb4_0900_bin。目标中工作间仍按二进制排序规则区分，票号切换到 utf8mb4_0900_ai_ci。先在真实 MySQL 用目标规则分组，从每组取登记最早、ID 最小的票保留。对其余票用目标唯一索引实际拒绝原号，按固定候选序列预留可用别名。演练表在同一会话隔离并自动清除，只产出交接证据。
+源卷唯一键使用 utf8mb4_0900_bin。目标中工作间仍按二进制排序规则区分，票号切换到 utf8mb4_0900_ai_ci。先在真实 MySQL 用目标规则分组，从每组取登记最早、ID 最小的票保留。对其余票用目标唯一索引实际拒绝原号，再从库房按工作间预印的备用标里逐张配标，最后整卷照目标唯一键重验一遍。演练表在同一会话隔离并自动清除，只产出交接证据。
 
 ## 启动
 
@@ -35,11 +35,11 @@ docker compose up -d --build --wait
 
 | 登录名 | 角色 | 可执行操作 |
 |---|---|---|
-| operator | 资料操作员 | 登记业务资料、设置「本次允许改号张数」、提交、查看和下载结果 |
-| reviewer | 业务复核员 | 查看执行证据、签署单次复核、下载交接单 |
-| viewer | 只读观察员 | 查看资料、执行结果及审计，下载证据 |
+| operator | 资料操作员 | 登记业务资料与备用标、设置「本次允许改号张数」、提交、配标、查看和下载结果 |
+| reviewer | 业务复核员 | 查看执行证据、签署单次复核（签署后领标）、下载交接单 |
+| viewer | 只读观察员 | 查看资料、执行结果、备用标库存及审计，下载证据 |
 
-选用「setting-tickets-north-1124.json」对应的演示资料，保存一份复演资料，再以默认参数 6 提交。worker 保存结果摘要、业务明细和 SHA-256。复核员登录后在「改号交接」签署。
+选用「setting-tickets-north-1124.json」对应的演示资料，保存一份复演资料，再以默认参数 6 提交。worker 保存结果摘要、业务明细和 SHA-256。操作员在「改号交接」页登记备用标并为需换号工票配标，复核员签署后备用标转为已领取并生成交接单。
 
 ## 开发说明
 
@@ -50,14 +50,14 @@ docker compose up -d --build --wait
 | 数据库 | MySQL 8.0 |
 | 后台执行 | Redis 通知、数据库持久任务队列和行锁、Python worker |
 
-从 `backend/src/domain/scenario.py` 修改业务入口和演示口径，运行 `docker compose up -d --build --wait` 查看变更。数据库表结构在 `backend/src/models` 和 `backend/migrations`，输入模型在 `backend/src/schemas`。业务页和请求接口在 `frontend/src/pages`、`frontend/src/api`。资料、执行、复核三个工作流实体各有独立表和 API；场景输入及结果保留在所属资料和批次中。
+从 `backend/src/domain/scenario.py` 修改业务入口和演示口径，运行 `docker compose up -d --build --wait` 查看变更。数据库表结构在 `backend/src/models` 和 `backend/migrations`，输入模型在 `backend/src/schemas`。业务页和请求接口在 `frontend/src/pages`、`frontend/src/api`。资料、执行、备用标、交接、复核各有独立表和 API；场景输入及结果保留在所属资料和批次中。
 
-角色枚举在 `backend/src/constants/roles.py`、`frontend/src/constants/roles.js`，用于服务端访问控制、账号初始化、前端导航与签署。批次状态在 `backend/src/constants/job_state.py`、`frontend/src/constants/states.js`，用于队列、状态 API、状态标记与轮询。登记、提交、完成和签署事件写入审计表。
+角色枚举在 `backend/src/constants/roles.py`、`frontend/src/constants/roles.js`，用于服务端访问控制、账号初始化、前端导航与签署。批次状态在 `backend/src/constants/job_state.py`、`frontend/src/constants/states.js`，用于队列、状态 API、状态标记与轮询。登记、提交、完成、配标、签署和回库事件写入审计表。备用标的状态定义在 `backend/src/services/labels.py`：在库 `available`、待签占用 `reserved`、已领取 `dispensed`。
 
 `COMPOSE_PROJECT_NAME` 设置栈名，`FRONTEND_PORT`、`BACKEND_PORT`、`DB_PORT` 设置端口。通过 `DB_PASSWORD`、`JWT_SECRET`、`DEMO_PASSWORD` 配置本地凭据。设置 `SEED_DEMO=false` 可关闭演示数据载入，此时数据库初始没有演示账号。数据库密码调整后，已有数据卷需在数据库内同步修改用户密码。
 
 ## 验收范围
 
-按 MySQL 目标排序规则试写临时表，通过后导出工票改号建议。 当前界面用 JSON 编辑业务资料，以 JSON 下载证据。过程和截图保存在批次的 [验收记录](../../test-artifacts/gb-6112/TESTING.md)。
+按 MySQL 目标排序规则试写临时表，为需换号工票配备用标，整卷通过后导出工票交接单。 当前界面用 JSON 编辑业务资料与备用标清单，以 JSON 下载证据。过程和截图保存在批次的 [验收记录](../../test-artifacts/gb-6112/TESTING.md)。
 
 [MIT License](LICENSE)

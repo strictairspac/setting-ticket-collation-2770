@@ -1,6 +1,7 @@
+from fastapi import HTTPException
 from redis.exceptions import RedisError
 from src.config.resources import cache, engine
-from src.services import cases, runs, reviews
+from src.services import cases, handover, labels, runs, reviews
 
 
 def new_case(data, user):
@@ -23,3 +24,24 @@ def new_run(case_id, data, user):
 def new_review(run_id, data, user):
     with engine.begin() as db:
         return reviews.sign(db, run_id, data, user["username"])
+
+
+def register_labels(data, user):
+    with engine.begin() as db:
+        return labels.register(db, data, user["username"])
+
+
+def assign_labels(run_id, user):
+    with engine.begin() as db:
+        run = runs.get(db, run_id)
+        try:
+            return handover.run_handover(db, run, user["username"], labels.clock())
+        except handover.HandoverError as exc:
+            raise HTTPException(exc.status, exc.message) from exc
+
+
+def handover_view(run_id):
+    with engine.begin() as db:
+        run = runs.get(db, run_id)
+        handover.sweep(db, labels.clock())
+        return handover.view(db, run)
